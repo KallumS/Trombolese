@@ -5,10 +5,22 @@ one twist neither parent has: the bore itself is a continuous control. A single
 parameter morphs it from a cylinder to a cone while the instrument is playing,
 which changes not just its timbre but *which pitches it can sound*.
 
-This repository is **stage 1**: an offline acoustic model, in NumPy, that works
-out what the geometry actually does before any of it is committed to realtime
-DSP. It answers one question — where does this bore resonate, and how does the
-morph move those resonances — accurately enough to design a waveguide against.
+## Where it stands
+
+**It plays, offline.** The Python in `src/trombolese/` is a complete instrument:
+bore, reed, breath, slide and register vent, rendered to audio files rather
+than in real time. [Hear it](#hear-it) in `audio/`.
+
+- **Stage 1**, the acoustic model, works out where the bore resonates and how
+  the morph moves those resonances. It is the authority for everything after.
+- **Stage 2**, the sounding instrument, is a waveguide checked against stage 1,
+  driven by a reed that morphs from brass lips to a double reed.
+- **The Faust port is not an instrument yet.** One part, an earlier single-valve
+  reed, was compiled and matched the Python of its day; the reed has since been
+  redesigned and the bore is not assembled. The file passes its input through.
+
+How it got here, dead ends included, is in
+[docs/SESSION-LOG.md](docs/SESSION-LOG.md).
 
 ## Why a bore morph is the interesting parameter
 
@@ -57,10 +69,19 @@ where it started — holding it to **0.00 cents** across the whole sweep.
 The instrument has to grow by a factor of 1.81 to manage it, from 2.80 m
 overall at the cylindrical end to 4.55 m at the conical one.
 
-Compensation is safe, and provably so: the cone's truncation ratio works out to
-be just the ratio of its two end radii, with the length cancelling entirely. So
-lengthening the bore moves every resonance together and cannot rearrange them —
-it shifts pitch without touching harmonicity.
+Compensation leaves the cone's shape alone: its truncation ratio works out to be
+just the ratio of its two end radii, with the length cancelling entirely. That
+is a statement about the cone, not about the whole instrument. The bell and
+mouthpiece do not grow with the bore, so the resonance ratios do shift.
+Measured at `alpha = 1`:
+
+| bore length | f₂/f₁ | f₃/f₁ | f₄/f₁ |
+|---:|---:|---:|---:|
+| 2.15 m | 2.023 | 3.033 | 3.869 |
+| 3.90 m | 2.045 | 3.120 | 4.211 |
+
+The series stays recognisably harmonic, and the octave overblow survives, but
+length is not free of side effects.
 
 ### Only one regime can be held, so hold the one being played
 
@@ -69,7 +90,7 @@ time the gesture was rendered: the note jumped between partials instead of
 holding. The reason is structural. The morph exists precisely to change the
 *ratios* between regimes — 1, 3, 5, 7 becoming 1, 2, 3, 4 — so holding all of
 them still is a contradiction in terms. Pin the fundamental and the second
-regime still slides from 3.04 times it down to 2.05, well over an octave, and a
+regime still slides from 3.04 times it down to 2.05, nearly seven semitones, and a
 player sustaining a note up there hears it lurch.
 
 So `compensate_pitch` takes a `regime` argument, and it should be the regime
@@ -88,7 +109,8 @@ What it buys is the defining gesture. With the played regime pinned, `alpha`
 becomes a purely timbral control and the bore can be swept *while a note
 sustains* — the pitch staying put while the spectrum around it transforms from
 a cylinder's odd harmonics into a cone's full series. Rendered, it holds within
-about 35 cents across the whole sweep. Nothing made of brass can do that.
+about 35 cents across the sweep once the note has settled, and about 100
+counting its first half second. Nothing made of brass can do that.
 
 ## Two things the geometry got wrong on the first pass
 
@@ -178,13 +200,12 @@ Two implementation notes worth keeping:
 
 ## What this model does not include
 
-These bound how far the numbers should be trusted. None of them move the
-resonance frequencies much, which is what this stage is for, but several matter
-a great deal for stage 2.
+This is about stage 1. These bound how far its numbers should be trusted. None
+of them move the resonance frequencies much, but several matter a great deal
+for the sound.
 
-- **No excitation.** There is no reed, no lip, no breath. This is the resonator
-  alone — it says where the instrument *wants* to oscillate, not what comes out.
-  The lip-reed-to-double-reed morph is stage 2's problem.
+- **No excitation.** Stage 1 is the resonator alone — it says where the
+  instrument *wants* to oscillate, not what comes out. Stage 2 adds the reed.
 - **Plane and spherical waves only.** No higher-order transverse modes. Safe
   below roughly 14 kHz for the bore, but it degrades inside the bell flare.
 - **A crude mouthpiece.** Two cylinders — a cup and a throat — collapsing toward
@@ -258,9 +279,11 @@ resonances, holding the played regime to within a couple of cents.
 
 Brass lips are **outward-striking** — pressure blows them open. A double reed is
 **inward-striking** — the same pressure blows it shut. Nearly everything that
-separates how the two families speak follows from that one sign, so the reed
-morph is that sign made continuous: `beta` runs 0 → 1 and the coupling runs
-+1 → −1, passing through a valve that barely responds to pressure at all.
+separates how the two families speak follows from that one sign. The reed morph
+is a **crossfade between two valves**, one of each kind, each keeping its full
+response to pressure; `beta` runs 0 → 1 and sets their share of the opening.
+(Sweeping one valve's sign from +1 to −1 was tried first, and goes dead in the
+middle.)
 
 `beta` is independent of `alpha`, so a double reed can go on a cylinder or
 brass lips on a cone — pairings no instrument family has ever had to decide
@@ -284,8 +307,8 @@ What comes out behaves like a wind instrument: it self-sustains, it gets louder
 *and brighter* with breath (spectral centroid 116 → 392 Hz across the dynamic
 range), the embouchure lips it up through the partials, silence sits between
 the partials where no regime is available, and running the slide out under a
-held embouchure eventually **cracks the note up to the next partial**, exactly
-as a trombone does.
+held embouchure eventually **loses the note**, because the partial has walked
+away from the lips. Let the lips follow the slide and it holds.
 
 ## Hear it
 
@@ -298,7 +321,7 @@ with `--tune-reed`:
 | `brass-regimes.wav` | lipping up through the partials at the cylindrical end |
 | `crescendo.wav` | the spectrum opening up with breath |
 | `reed-morph.wav` | lips toward double reed at a fixed bore |
-| `slide.wav` | ordinary continuous pitch, for reference |
+| `slide.wav` | ordinary continuous pitch, the lips following the slide |
 | `reed-morph-tuned.wav` | the same reed sweep with its pitch compensated (`--tune-reed`) |
 
 # Playing an instrument that does not exist
@@ -327,10 +350,10 @@ familiar thing is a vowel morph on a voice — and even that is a filter.
 It also has a consequence with no analogue at all: because `alpha` moves the
 regimes relative to one another, a player holding a fixed embouchure while
 sweeping it will at some point find the regime beneath them has walked away,
-and the note **jumps to a neighbouring partial**. That is an overblow triggered
-by geometry rather than by embouchure — a *bore break*. It is a new articulation,
-and it is controllable, because the model says exactly where in the sweep it
-happens.
+and the note should **jump to a neighbouring partial**: an overblow triggered by
+geometry rather than by embouchure — a *bore break*. That is a prediction from
+the resonances. It has not been confirmed since the pitch readout was corrected
+(below); with the played regime held, the note does not break at all.
 
 ## Proposed control surface
 
@@ -361,118 +384,84 @@ than a fix.
 
 **It was not the cone.** It was the pitch compensation. An instrument tuned to
 hold its *pedal* note has to be 4.55 m long, and that length packs its regimes
-in — 35.6 Hz apart, against 54.6 Hz for the 2.96 m instrument that holds the
-third regime instead. With barely two thirds of the spacing, the excitation has
-far less to discriminate between, and the choice becomes hypersensitive.
-Compensating for the regime actually played — which the audio script already
-did — restores clean control:
+in: 35.6 Hz apart, against 54.6 Hz for the 2.96 m instrument that holds the
+third regime instead. The excitation has far less to discriminate between.
+Compensating for the regime actually played, which the audio script already
+did, gives it more room.
 
-| compensation | length at `alpha = 1` | regime spacing | embouchure control |
-|---|---|---|---|
-| regime 1 (the pedal) | 4.55 m | 35.6 Hz | **erratic** |
-| regime 3 (a playing register) | 2.96 m | 54.6 Hz | **monotone** |
+| compensation | length at `alpha = 1` | regime spacing |
+|---|---|---|
+| regime 1 (the pedal) | 4.55 m | 35.6 Hz |
+| regime 3 (a playing register) | 2.96 m | 54.6 Hz |
 
-So the fix for the conical end was a tuning decision made two sections up, and
-the earlier diagnosis mistook a consequence for a cause.
+This section used to add that embouchure control was "erratic" in the first
+case and "monotone" in the second. Re-read with a proper pitch estimate, both
+climb steadily as the embouchure rises from 70 to 190 Hz with the double reed.
+The spacing is real; that contrast was not.
 
 ## Tuning the reed morph out
 
-`beta` dragged the pitch by 833 cents across its range. Fixing it turned up two
-structural problems before any correction was worth measuring.
+Sweeping `beta` from lips to double reed walks the note flat, by up to 275
+cents: an outward-striking valve sounds a bore resonance sharp and an
+inward-striking one sounds it flat. Only a change of length moves a note within
+its regime, so the correction is a **slide trim**, measured by playing the
+instrument and tabulated over both `alpha` and `beta`.
 
-**The morph had a dead zone.** Running one coupling coefficient from +1 to −1
-puts a zero at the midpoint, where the valve stops responding to pressure
-altogether and the embouchure loses all authority over the instrument.
-Measured: 324 cents off target at `beta = 0.5` and unreachable by any
-embouchure, while every other position came within about 50. The morph is now a
-**crossfade between two valves**, one blowing open and one blowing closed, each
-keeping full coupling; their openings blend into one effective aperture, so the
-middle of the morph answers to pressure in both characters at once rather than
-in neither. That alone flattened the lower half of the morph to within 52
-cents unaided.
+| held notes across the whole bore and reed plane | silent | median | worst |
+|---|---:|---:|---:|
+| uncorrected | 0 of 289 | 49 cents | 275 cents |
+| **corrected** | 0 of 289 | 1 cent | **42 cents** |
 
-**The drift has two causes, so the correction has two parts.** Which regime
-speaks is set by the embouchure, and that part is corrected by scaling it.
-Where inside that regime the note settles cannot be corrected by embouchure at
-all: an outward-striking valve sounds a bore resonance sharp and an
-inward-striking one sounds it flat — 217 cents apart on the same regime — so
-the second part is a length trim, and it goes negative. The slide became a
-signed trim for this.
+(48 kHz, 4200 Pa, calibrated embouchure. 44.1 and 96 kHz give the same picture.
+`python scripts/check_reed_morph.py` repeats the survey on a coarser grid and
+can write every reading to a CSV.)
 
-Both parts are tabulated over `alpha` as well as `beta`. That is not caution: a
-correction calibrated at one bore shape and applied at another misses by over
-an octave. The two morphs are not separable.
+### The octave jumps that were not there
 
-The embouchure entry was first looked up by **nearest neighbour, never
-interpolated**. It picks a regime, and a regime is discrete — between two grid
-points that chose different ones there is no meaningful value in between.
-Measured, a table whose every grid point was within 26 cents produced
-1200-cent errors at the points between them until the lookup stopped blending.
-The length trim *is* interpolated, because once the regime is fixed pitch goes
-smoothly with length.
+For a long time this section was about octave jumps, and concluded that the last
+of them needed pitch tracking inside the synthesis loop. They were a measuring
+error. Pitch was read as the loudest partial, and this instrument exists to move
+energy between partials: at some settings the second harmonic becomes the
+loudest while the note carries on beneath it. At `alpha = 0.75, beta = 1` the
+readout said 346 Hz; the note is 172 Hz. Of the 289 uncorrected notes above,
+**none** jumps an octave.
 
-That rule was later refined to **interpolate within a plateau, snap across a
-cliff** — see below. Snapping everywhere proved too blunt once the table was
-mostly smooth: stepping through a continuous correction is audible under a
-sweep.
+The old correction made it worse. It rescaled the embouchure to cure those
+jumps, and near the conical double-reed corner it chose one less than half as
+tight. That sounds a note an octave *down*, whose loud second harmonic the
+readout then reported as perfectly in tune. Leaving the embouchure alone fixed
+it. Replacing only the readout and recalibrating the old scheme did not.
 
-### Closing the off-grid gap
+Pitch is now read from the period of the waveform
+([pitch.py](src/trombolese/pitch.py)), several windows have to agree, and a
+silent or unclear note is reported as such instead of being given a number.
 
-The first version of this correction held its own calibration grid to 26 cents
-and then missed by an octave at a quarter of the points *between* grid nodes.
-Four attempts to fix that from the table's side all failed, and one change
-away from the table fixed most of it.
+### The valve's frequency ratio
 
-**What failed.** A denser grid (9×9 against 5×9) verified worse. Longer probe
-notes verified worse, then — once the rest was fixed — identically, for 2.6×
-the cost. Preferring the middle of a run of acceptable candidates, on the
-theory that an edge candidate sits against a regime boundary, gave three
-off-grid failures instead of one. Re-solving only the failing entries with a
-long held note repaired one entry to a value its neighbours did not share, and
-the resulting cliff broke two nearby points that had been fine.
-
-The last two failed the same way, which is the lesson: **the table's smoothness
-is worth more than any individual entry's accuracy**, because the entries are
-read between the grid points far more often than at them.
-
-**What worked** was not a better table but a better map for it to describe.
-The valve's resonance sweeps by `reed_frequency_ratio` as `beta` runs 0 to 1,
-so a large ratio walks it straight across the bore's regime boundaries and the
-note jumps an octave partway through the morph. Worst jump between adjacent
-`beta` steps, at a fixed embouchure:
+`reed_frequency_ratio` sets how far the double reed sits above the embouchure.
+It was chosen with the old readout, so it has been measured again. The choice
+stands: a large ratio walks the valve across the bore's regime boundaries and
+the note really does jump. Worst step between neighbouring eighths of `beta`:
 
 | ratio | 1.0 | 1.25 | 1.5 | 2.0 |
 |---|---|---|---|---|
-| worst adjacent jump, `alpha <= 0.5` | silent dead zone | **55 cents** | 471 cents | 969 cents |
+| `alpha <= 0.5` | silent dead zone | **66 cents** | 489 cents or more | 937 cents or more |
 
-The qualification is not decoration. At `alpha = 1` every ratio jumps — 1.25
-gives 866 cents there and 2.0 gives 333 — because that corner is hard for
-reasons of its own. What the ratio buys is smoothness across most of the
-control plane, not all of it.
+An oboe reed really does resonate an order of magnitude above the notes it
+plays, so 1.25 looks physically timid. But this bore is three metres of cone,
+its double reed would be contrabassoon-sized, and the striking sign that
+actually distinguishes the two valves survives at any ratio.
 
-At 1.25 the correction becomes a smooth monotone plateau instead of two
-plateaus with a cliff between them, and interpolating it is safe. An oboe reed
-really does resonate an order of magnitude above the notes it plays, so 1.25
-looks physically timid — but this bore is three metres of cone, its double reed
-would be contrabassoon-sized, and the striking sign that actually distinguishes
-the two valves survives at any ratio.
+### Where the correction stops working
 
-The lookup was generalised to match: **interpolated within a plateau, snapped
-across a cliff**. Snapping everywhere steps the pitch audibly under a sweep;
-interpolating everywhere lands between regimes. Inspecting the four bracketing
-entries decides which case applies.
+It is measured at one breath pressure and one embouchure.
 
-| | drift |
-|---|---|
-| uncompensated | 217 cents (was 833 before the ratio change) |
-| on the calibration grid | 1 of 23 points over 50 cents |
-| between grid points | 1 of 19 |
-| deep between grid points | 1 of 9 |
-| **overall, 51 points across the control plane** | **median 11 cents, 3 over 50** |
-
-What remains sits at `alpha >= 0.75, beta >= 0.75`, where the valve genuinely
-prefers a neighbouring regime rather than being mis-tabulated. Closing that
-needs pitch tracking inside the loop — not anything table-shaped.
+- **Breath.** At 3600 Pa it holds within about 50 cents. By 3000 Pa a few notes
+  fail to speak or drop. From 5000 Pa upward some notes near `beta = 1` split
+  into a much lower one. They do that without the correction too, so this is the
+  instrument blown hard, not the table.
+- **Embouchure.** Lipping up or down bends the note, as it should: 6% either way
+  moves it by about 35 cents, with a few points going further.
 
 ## The register vent
 
@@ -484,9 +473,10 @@ A side hole shunts the bore through the inertance of the air in it,
 low regimes see something close to a short circuit to the outside and are
 spoiled, high ones see an impedance large enough to ignore. One small hole
 therefore removes an instrument's lower register and leaves the upper one
-standing. Opening it raises the sounding floor by between 1.3× and 1.7×, and
-in the acoustic model it removes regimes 1 and 2 outright while moving regime 3
-by 10–18 cents.
+standing. In the acoustic model it removes regimes 1 and 2 outright while moving
+regime 3 by 10–18 cents. Played, it silences a 131 Hz note completely at
+`alpha = 0.5` and leaves the one above speaking, though sharpened from 199 to
+219 Hz: a good deal more than the resonance alone moves.
 
 The interesting part is **where to put it**. A register hole works by sitting
 at a pressure *node* of the regime it preserves — on a real instrument that
@@ -514,10 +504,12 @@ earliest node that does essentially as well keeps the schedule smooth.
 
 - **Notation.** There is no way to write a bore glissando. A second stave line
   showing `alpha` against time, as a continuous contour, is the obvious start.
-- **The reed morph jumps an octave at some points between calibration nodes.**
-  Roughly a quarter of off-grid points. Not a resolution problem — a denser
-  grid was tried and was worse. It needs pitch tracking in the loop or a
-  regime-locking term in the excitation, not a bigger table.
+- **A wobble at the cylindrical end.** Sweeping the reed slowly upward at
+  `alpha = 0`, the corrected note turns rough for about half a second near
+  `beta = 0.1` and then recovers. The note can settle in two slightly different
+  states there and the trim sits on the boundary. Sweeping down is clean, and so
+  are the other bore shapes tried. Aiming for a slightly different pitch did not
+  cure it.
 - **The register vent is a mechanism without a part to play yet.** It does what
   a register key does, but the problem it was built for turned out to have a
   different cause, and opening it while lipping fights the embouchure rather
@@ -529,18 +521,19 @@ earliest node that does essentially as well keeps the schedule smooth.
 The target remains a Faust DSP core shipped as a **CLAP** plugin, and `dsp/`
 holds the port in progress.
 
-**The Faust file is transliterated but not compiled** — no Faust toolchain was
-available here, so it is a set of primitives and an architecture, not a working
-instrument. The Python reference in `src/trombolese/` is the authority; the
-tests check the resonator against stage 1 and the excitation against its own
-closed-form solution.
+**The Faust file is behind the Python and is not an instrument.** What was
+verified is its single-valve primitive, which matched the Python sample by
+sample at the time. Since then the Python reed became two crossfaded valves with
+a frequency ratio of 1.25; Faust still has one valve, whose response vanishes at
+`beta = 0.5`, and a ratio of 3.5. The Python in `src/trombolese/` is the
+authority.
 
-The port has one genuine architectural problem, and it is spelled out in the
-file: Faust fixes structure at compile time, but this instrument changes length
-while it plays. The reference handles that by resampling its delay lines
-(`Waveguide.adopt`); Faust cannot resize a `par`. The fix is a fixed
-`NSECTIONS` with an interpolated delay absorbing the difference, so the morph
-only ever changes coefficients.
+The bore has an unsolved problem too. Faust fixes structure at compile time, but
+this instrument changes length while it plays. The plan in the file is a fixed
+ladder of 640 sections plus an adjustable delay, and that cannot work: the
+shortest bore needs 391 sections at 48 kHz, and a delay can only add length. It
+needs a ladder whose active length varies within preallocated storage, in C++ if
+Faust makes that too awkward.
 
 ## The Faust toolchain
 
@@ -558,9 +551,10 @@ Locally the hook exits immediately, assuming a machine that is already set up.
 
 Remaining work, in order:
 
-1. Compile the Faust file and port `test_uniform_ladder_matches_the_textbook`
-   first — the loop must come to `2 * NSECTIONS` samples, and off-by-one there
-   is silent and pitch-shifting.
+1. Port the two-valve reed, and compare its opening and flow with the Python at
+   `beta` 0, 0.5 and 1 and through a sweep, attack included. Then prototype a
+   variable-length ladder, porting `test_uniform_ladder_matches_the_textbook`
+   first: an off-by-one in the loop is silent and pitch-shifting.
 2. Replace the constant-delay dispersion with a fitted fractional-order filter,
    which is what closes the remaining ~30 cents.
 3. Per-section one-pole losses, for a frequency-dependent damping the current
@@ -581,14 +575,16 @@ src/trombolese/
     waveguide.py   the scattering ladder                       \
     reed.py        the morphable excitation                     > stage 2
     synth.py       the playable voice                          /
+    pitch.py       reading the pitch of a rendered note
 docs/
     SESSION-LOG.md the full design record: measurements and dead ends
 dsp/
-    trombolese.dsp the Faust port -- partly verified, see its status block
+    trombolese.dsp the Faust port -- behind the Python, not an instrument yet
 scripts/
     explore_morph.py   the design study: table and figures
     render_audio.py    the audio demonstrations
-tests/                 95 tests
+    check_reed_morph.py  how well the reed morph holds its pitch
+tests/
 ```
 
 Figures are generated in both light and dark variants; the README shows the

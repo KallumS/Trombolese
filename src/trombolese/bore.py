@@ -287,8 +287,9 @@ class Trombolese:
         apex distance is ``r_in L / (r_out - r_in)`` and the distance from apex
         to bell is ``r_out L / (r_out - r_in)``, so the length cancels: how
         complete the cone is depends only on how much it opens, never on how
-        long it is. That is what makes pitch compensation safe -- lengthening
-        the bore to hold the pitch cannot disturb its harmonicity.
+        long it is. So lengthening the bore to hold the pitch leaves the cone's
+        shape alone. The whole instrument's resonance ratios do still shift
+        somewhat, because the bell and mouthpiece do not grow with the bore.
         """
         throat = self.throat_radius(alpha)
         entry = self.bell_entry_radius(alpha)
