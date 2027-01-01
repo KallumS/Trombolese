@@ -112,7 +112,9 @@ def main() -> None:
 
     # 2. Lipping up through the regimes at the cylindrical end.
     print("rendering brass-regimes...")
-    steps = [72.0, 110.0, 150.0, 190.0, 253.0]  # lipping up the regimes
+    # One embouchure inside each regime's range. Between them (around 150, 210
+    # and 280 Hz) nothing speaks, so a step placed there would be a silence.
+    steps = [112.0, 180.0, 246.0, 306.0]
     pieces = []
     for lip in steps:
         m = int(1.1 * args.sample_rate)
@@ -163,12 +165,17 @@ def main() -> None:
     seconds = 4.0
     n = int(seconds * args.sample_rate)
     breath = envelope(n, attack=0.05, release=0.12)
+    length = instrument.total_length(0.0)
 
     def slide(position: float) -> Controls:
         i = min(int(position * (n - 1)), n - 1)
+        extension = 0.55 * float(np.clip((position - 0.1) / 0.8, 0.0, 1.0))
+        # The lips follow the slide down, as a trombonist's do. Held still,
+        # the partial walks away from them and the note stops.
         return Controls(
-            pressure=4200.0 * breath[i], lip_frequency=150.0, alpha=0.0,
-            slide=0.55 * float(np.clip((position - 0.1) / 0.8, 0.0, 1.0)),
+            pressure=4200.0 * breath[i],
+            lip_frequency=held * 0.97 * length / (length + extension),
+            alpha=0.0, slide=extension,
         )
 
     takes["slide"] = render(voice, seconds, slide)

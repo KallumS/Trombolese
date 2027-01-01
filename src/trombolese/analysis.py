@@ -281,10 +281,13 @@ def compensate_pitch(
     holds the pedal note; ``regime=2`` or ``3`` holds a normal playing register
     and lets the pedal move instead.
 
-    Compensation cannot disturb the instrument's harmonicity, because the
-    cone's truncation ratio depends only on its end radii and not on its length
-    (see :meth:`~trombolese.bore.Trombolese.truncation_ratio`). Lengthening
-    therefore moves every resonance together without rearranging them.
+    Compensation leaves the cone's truncation ratio alone, because that depends
+    only on its end radii and not on its length (see
+    :meth:`~trombolese.bore.Trombolese.truncation_ratio`). It does not leave
+    the resonance ratios exactly alone: the bell and mouthpiece keep their size
+    while the bore grows. At ``alpha = 1``, going from 2.15 m to 3.90 m moves
+    the second, third and fourth from 2.02, 3.03, 3.87 times the first to 2.05,
+    3.12, 4.21.
 
     Parameters
     ----------

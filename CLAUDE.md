@@ -40,9 +40,11 @@ src/trombolese/
     waveguide.py   Kelly-Lochbaum scattering ladder                              \
     reed.py        two-valve morphable excitation                                 > stage 2
     synth.py       playable voice, controls, reed compensation                   /
-dsp/trombolese.dsp Faust port — partly verified, see its status block
-scripts/           explore_morph.py (study), render_audio.py (audio)
-tests/             129 tests
+    pitch.py       pitch of a rendered note, by period, with silent/unclear flags
+dsp/trombolese.dsp Faust port — one old valve, no bore; behind the Python
+scripts/           explore_morph.py (study), render_audio.py (audio),
+                   check_reed_morph.py (reed pitch survey)
+tests/
 ```
 
 ---
@@ -65,7 +67,7 @@ Expensive calibrations, for planning:
 | `compensate_pitch(n_alpha=21)` | ~15 s |
 | `tune_to_waveguide` | ~25 s |
 | `fit_register_vent(n_alpha=9)` | ~2 min |
-| `compensate_reed_morph(5 alpha x 9 beta)` | ~6 min |
+| `compensate_reed_morph(5 alpha x 9 beta)` | a few minutes |
 
 Run anything over a couple of minutes with `run_in_background` and wait on it
 with an `until` loop, not a foreground sleep.
@@ -79,8 +81,9 @@ with an `until` loop, not a foreground sleep.
   travels between these, 3.04 → 2.05.
 - **Truncation ratio = `r_throat / r_bell_entry`.** The length cancels exactly.
   So how complete a cone is depends only on how much it opens, never on how
-  long it is — which is what makes pitch compensation safe, since lengthening
-  cannot rearrange the modes. Below ~0.2 for a usable harmonic series.
+  long it is. Below ~0.2 for a usable harmonic series. **This is about the cone,
+  not the instrument**: the bell and mouthpiece do not grow with the bore, so
+  lengthening 2.15 → 3.90 m at `alpha = 1` moves f₄/f₁ from 3.87 to 4.21.
 - **A cone cannot reach the bell at a trombone's bore radius.** 2 → 6.95 mm is
   29% truncated and gives 1, 2.21, 3.51. The conical limit has to open to
   ~15 mm, so it is nearer a euphonium than a trombone.
@@ -100,9 +103,10 @@ with an `until` loop, not a foreground sleep.
 change the *ratios* between regimes, so holding all of them is a contradiction.
 `compensate_pitch(regime=N)` — and it must be the regime actually played.
 Compensating the pedal (`regime=1`) builds a 4.55 m instrument whose regimes
-sit 35.6 Hz apart instead of 54.6, and the excitation can no longer
-discriminate between them. **This, not the cone, was the "conical end is
-unruly" problem.** Default to `regime=3` for anything that will be played.
+sit 35.6 Hz apart instead of 54.6, leaving the excitation less to discriminate
+between. Default to `regime=3` for anything that will be played. (The claim
+that control was "erratic" at `regime=1` did not survive the corrected pitch
+readout.)
 
 **A long cylindrical section at the throat destroys conical behaviour.** An
 early version kept a 0.55 m slide ahead of the taper; it has several times the
@@ -141,19 +145,17 @@ If that test fails, the loop delay is wrong — it must come to `2 * N` samples.
 - **The embouchure must stay live at both ends.** Pinning the double reed to an
   absolute frequency leaves the player with no register control whatsoever.
   Its frequency is a *multiple* of the embouchure (`reed_frequency_ratio`).
-- **`reed_frequency_ratio` must stay small — 1.25.** It is the single most
-  consequential parameter in the excitation. The valve's resonance sweeps by
-  this factor as `beta` runs 0→1, so a large one walks it across the bore's
-  regime boundaries and the note jumps an octave mid-morph. Worst jump between
-  adjacent `beta` steps, **measured over the cylindrical half of the morph
-  (`alpha <= 0.5`)**: 1.0 → silent dead zone, **1.25 → 55 c**, 1.5 → 471 c,
-  2.0 → 969 c. The qualification matters: at `alpha = 1` every ratio jumps
-  (1.25 gives 866 c there, and 2.0 actually gives 333 c), because that corner
-  is hard for its own reasons. The ratio buys smoothness across most of the
-  plane, not all of it. Raising it for physical realism (an oboe reed really does sit
-  an order of magnitude above its notes) costs the instrument its playability,
-  and the striking sign — the actual difference between the valves — is
-  preserved at any ratio.
+- **`reed_frequency_ratio` must stay small — 1.25.** The valve's resonance
+  sweeps by this factor as `beta` runs 0→1, so a large one walks it across the
+  bore's regime boundaries and the note jumps mid-morph. Worst step between
+  neighbouring `beta` eighths, `alpha <= 0.5`, re-measured by period: 1.0 →
+  silent dead zone, **1.25 → 66 c**, 1.5 → 489 c or more, 2.0 → 937 c or more.
+  The striking sign, the actual difference between the valves, is preserved at
+  any ratio.
+- **Reed compensation trims length only. Do not rescale the embouchure.** The
+  old table did, to cure jumps that were not there, and near the conical
+  double-reed corner picked a multiplier of ~0.43, which sounds an octave down.
+  Recalibrating that scheme with the right readout still left octave errors.
 
 ### Faust
 
@@ -175,6 +177,17 @@ If that test fails, the loop delay is wrong — it must come to `2 * N` samples.
 
 Most wrong conclusions in this project came from measurement, not modelling.
 
+- **The loudest partial is not the pitch.** Morphing moves energy between
+  harmonics, so the second often leads while the note stays put. Reading the
+  biggest FFT bin as the note invented octave jumps, hid real ones, and steered
+  the whole reed compensation wrong. Use `pitch.estimate_pitch` and check
+  `.steady`; `dominant_frequency` is for timbre only. Numbers recorded before
+  1 January 2027 that depend on a *sounding* pitch are suspect until re-read
+  (session log §12).
+- **Count the notes that did not speak.** Old tests dropped silent readings, and
+  one measured the last trace of a note that had already died. Silent, unclear
+  and moving are results, not gaps.
+
 - **Use a fresh `Voice` per measured point, and let it settle ~1 s.** Reusing
   one voice across a sweep produced 1200-cent artifacts that were not real.
 - **Notes can change regime after the attack.** Some sound one regime for a
@@ -188,32 +201,11 @@ Most wrong conclusions in this project came from measurement, not modelling.
 - **`pkill -f <pattern>` will match its own shell** if the pattern appears in
   the command line. It killed the session's own bash once.
 
-### Measurements that contradict the obvious reasoning
+### Withdrawn
 
-Recorded because the reasoning is more persuasive than the data, and the data
-won. All four were attempts to close the reed compensation's off-grid gap.
-
-1. **A denser calibration grid made it worse.** 9×9 against 5×9, verified worse
-   off-grid.
-2. **Longer calibration probes did not help.** 0.8 s against 0.3 s verified
-   *worse* under the old cliff-ridden table and *identically* under the smooth
-   one — the same points failing either way, for 2.6× the cost.
-3. **Preferring the middle of a run of acceptable candidates made it worse.**
-   The theory was that an edge candidate sits against a regime boundary. Three
-   off-grid failures instead of one.
-4. **Re-solving the failing entries with a long held note made it worse.** It
-   repaired one entry to a value its neighbours did not share, and the
-   resulting cliff broke two nearby points that had been fine.
-
-(3) and (4) failed the same way, which is the general lesson: **the table's
-smoothness is worth more than any individual entry's accuracy**, because the
-entries are read between the grid points far more often than at them.
-
-What *did* work was none of these — it was shrinking `reed_frequency_ratio` so
-the valve stops crossing regime boundaries in the first place. Fix the map, not
-the table over it.
-
-If you revisit any of these, re-measure before re-reasoning.
+Four attempts on the old reed table's off-grid jumps used to be listed here as
+proof that the rest needed pitch tracking in the loop. They were scored with the
+loudest-bin readout, so they prove nothing either way. Kept in the session log.
 
 ---
 
@@ -227,16 +219,11 @@ cents produced 1200-cent errors between them until the lookup stopped doing it.
 Anything that **tunes within a regime is continuous and should be
 interpolated** — `slide_at`, the vent schedule, the pitch compensation curve.
 
-`ReedCompensation.multiplier_at` does **both**, because it has to:
-**interpolate within a plateau, snap across a cliff**, decided by inspecting
-the four bracketing entries against `PLATEAU_TOLERANCE` (1.12 — a plateau
-varies a few percent, the smallest regime step here is ~30%). Snapping
-everywhere was the first rule and is too blunt now that the table is mostly
-smooth; it steps the pitch audibly under a sweep. Interpolating everywhere
-lands between regimes. Neither alone is right.
+The reed compensation used to do both and now only tunes, so it is plain
+bilinear.
 
 Related: when searching for something with multiple valid answers (vent nodes,
-embouchure multipliers), **tie-break toward continuity with the neighbours you
+embouchures), **tie-break toward continuity with the neighbours you
 have already solved**, or the resulting curve lurches and is useless as a
 control even though every individual point is optimal.
 
@@ -275,12 +262,13 @@ getting that backwards:
 
 ## Known limitations
 
-- **Reed compensation still misses at about one point in twenty**, almost all
-  of it at `alpha >= 0.75, beta >= 0.75` where the valve genuinely prefers a
-  neighbouring regime. Down from a quarter of off-grid points. Worst case is
-  now 720 cents at one on-grid point; median error across the control plane is
-  11 cents. Closing the last of it needs pitch tracking in the loop, not
-  anything table-shaped (four table-shaped attempts are recorded above).
+- **Reed compensation is measured at one breath and one embouchure** (4200 Pa,
+  0.97 × the held regime), where 289 held notes all land within 42 cents. Blown
+  from 5000 Pa up, some notes near `beta = 1` split into a much lower one, with
+  or without the correction.
+- **A half-second wobble near `beta = 0.1` at `alpha = 0`** when the corrected
+  reed sweeps upward. The trim sits where the note can settle in two states.
+  Moving the target pitch did not cure it. One test is an expected failure for it.
 - **The register vent works but has no role yet.** It does what a register key
   does, but the problem it was built for had another cause, and opening it
   while lipping fights the embouchure. It wants a deliberate place in a
@@ -293,6 +281,8 @@ getting that backwards:
   frequency), so the model is slightly too bright low and too damped high.
 - **No nonlinear (brassy) propagation.** Not optional if it is ever to sound
   like a trombone at forte.
-- **The Faust ladder assembly is not written.** Its one real problem is stated
-  in the file: Faust fixes structure at compile time, but this instrument
+- **The Faust port is behind and its ladder plan cannot work.** It has the old
+  single valve and a ratio of 3.5, and a fixed 640 sections plus a delay cannot
+  make the 391-section shortest bore: a delay only adds length. Faust fixes
+  structure at compile time, but this instrument
   changes length while it plays.

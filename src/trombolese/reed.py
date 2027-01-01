@@ -90,13 +90,13 @@ class ReedParameters:
         and 1.25 is not a compromise but a measurement. The valve's frequency
         sweeps by this factor as ``beta`` runs 0 to 1, so a large ratio walks
         the valve straight across the bore's regime boundaries and the note
-        jumps an octave partway through the morph. Sounding pitch against
-        ``beta`` at a fixed embouchure, worst jump between adjacent steps:
+        jumps partway through the morph. Worst step in sounding pitch between
+        neighbouring ``beta`` eighths at a fixed embouchure, ``alpha <= 0.5``:
 
             ratio 1.0   dead zone -- silent through the middle of the morph
-            ratio 1.25  55 cents
-            ratio 1.5   471 cents
-            ratio 2.0   969 cents
+            ratio 1.25  66 cents
+            ratio 1.5   489 cents, and beyond an octave at some bore shapes
+            ratio 2.0   937 cents, likewise
 
         An oboe reed really does resonate an order of magnitude above the notes
         it plays, so 1.25 looks physically timid. But this bore is three metres

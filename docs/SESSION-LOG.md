@@ -7,6 +7,12 @@ read; this is the archive, kept complete so nothing has to be re-measured.
 Everything below was measured in this repository unless marked otherwise.
 Where a number appears, it came out of a run, not an estimate.
 
+> **Read §12 first.** Until 1 January 2027 a note's pitch was read as its loudest
+> partial, which is wrong for this instrument. Sections 5 to 7, 9 and the reed
+> parts of 10 are kept as the record of what was believed, but any *sounding*
+> pitch in them is suspect, and §7's conclusions are withdrawn. Resonances
+> worked out by stage 1 are not affected.
+
 **Contents**
 
 1. [Format decision](#1-format-decision)
@@ -20,6 +26,7 @@ Where a number appears, it came out of a run, not an estimate.
 9. [Dead ends and disproved hypotheses](#9-dead-ends-and-disproved-hypotheses)
 10. [Final parameter set](#10-final-parameter-set)
 11. [Commit history](#11-commit-history)
+12. [The pitch readout was wrong](#12-the-pitch-readout-was-wrong)
 
 ---
 
@@ -166,17 +173,18 @@ sounds `c/2L` where a cylinder of the same length sounds `c/4L`.
 a target at each morph position. Holding **f₁** gave 0.00 cents across the whole
 sweep, at the cost of the instrument growing ×1.814 (2.80 → 4.55 m overall).
 
-**Compensation cannot disturb harmonicity**, and provably so: the cone's
-truncation ratio works out to be simply `r_in / r_out`, with the length
-cancelling entirely. Verified numerically (0.1333 both ways). Lengthening moves
-every resonance together.
+**Compensation leaves the cone's shape alone**: its truncation ratio works out to
+be simply `r_in / r_out`, with the length cancelling entirely. Verified
+numerically (0.1333 both ways). *Corrected:* this was written up as "cannot
+disturb harmonicity", which does not follow. The bell and mouthpiece keep their
+size, and the resonance ratios do shift (§12).
 
 ### The correction: only one regime can be held
 
 The first rendered glissando *jumped between partials*. The framing was wrong,
 structurally: the morph exists to change the **ratios** between regimes, so
 holding all of them still is a contradiction. Pin f₁ and regime 2 still slides
-from 3.04×f₁ to 2.05×f₁ — over an octave.
+from 3.04×f₁ to 2.05×f₁ — nearly seven semitones.
 
 `compensate_pitch(regime=N)` therefore takes the regime actually played.
 Holding the third:
@@ -688,21 +696,72 @@ All on `claude/trombolese-format-qak2pz`. 129 tests at time of writing.
 
 ---
 
+## 12. The pitch readout was wrong
+
+An outside review of `f57b50f` reported that the pitch readout could mistake a
+harmonic for the note. It was right, and the consequences went further than it
+said. Everything here was measured on 1 January 2027 by the period of the
+waveform. The wide surveys used the C++ port of this voice in Kalibre, which
+was first checked against the Python on two notes; the calibration and an
+81-point survey were then repeated in Python and agreed.
+
+**The fault.** Pitch was the largest bin of an FFT. At α=0.75, 176 Hz:
+
+| beta | loudest bin | period |
+|---|---|---|
+| 0.875 | 181.6 Hz | 180.6 Hz |
+| 1.0 | 345.7 Hz | 171.8 Hz |
+
+**What the reed morph really does.** 289 held notes, 17 × 17 over (α, β), 0.8 s,
+4200 Pa, 48 kHz, cents from target:
+
+| correction | silent | median | worst | over 50 c | over 600 c |
+|---|---|---|---|---|---|
+| none | 0 | 49 | 275 | 145 | **0** |
+| old table (embouchure and length) | 6 | 15 | 3113 | 74 | 57 |
+| old scheme recalibrated by period, 0.3 s | 8 | 12 | 3186 | 62 | 9 |
+| same, 0.8 s | 0 | 9 | 2415 | 53 | 5 |
+| **length only** | 0 | 1 | **42** | **0** | **0** |
+
+(Medians are for points between the grid nodes.) The old table's failures are
+of two kinds: true octave-low notes near the conical double-reed corner, where
+it chose an embouchure multiplier of about 0.43, and near β = 0.15 a
+subharmonic 9 to 13 dB down, probably heard as roughness.
+
+**Disproved or withdrawn**
+
+| claim | now |
+|---|---|
+| The uncorrected morph jumps an octave | It drifts flat, smoothly, by up to 275 c |
+| The last misses need pitch tracking in the loop | They came from rescaling the embouchure |
+| Ratio 1.25 gives 866 c jumps at α = 1 | 322 c at one setting of the coarse test instrument |
+| Ratio 1.25 is the right choice | **Upheld**: 66 c worst for α ≤ 0.5, against 489 and 937 at 1.5 and 2.0 |
+| Running the slide out cracks the note upward | The note dies. The test was reading its last trace |
+| Embouchure control is erratic at the cone when holding regime 1 | Both tunings climb steadily from 70 to 190 Hz at β = 1 |
+| Opening the vent raises the sounding floor 1.3× to 1.7× | It silences a 131 Hz note and moves the one above from 199 to 219 Hz |
+| Length cannot affect harmonicity | True of the cone alone. 2.15 → 3.90 m at α = 1: 2.023, 3.033, 3.869 → 2.045, 3.120, 4.211 |
+
+**Still wrong.** A corrected upward reed sweep at α = 0 goes rough for about half
+a second near β = 0.1. Targets from 185 to 197 Hz were tried: none cured it
+without cost, and those of 194.5 Hz and below broke the conical end.
+
+**Also fixed.** An impossible slide was refused once and then accepted with the
+old geometry, because the cache key was saved before the bore was built. Two
+demonstrations had long silences: `brass-regimes` used embouchures that fall
+between regimes, and `slide` held the lips still while the partial moved away.
+
+---
+
 ## What remains
 
-1. Close the **last** of the reed compensation's misses — about one point in
-   twenty, almost all at `alpha >= 0.75, beta >= 0.75`, worst case 720 cents at
-   one on-grid point. Most of the gap is closed (§7); what is left is where the
-   valve genuinely prefers a neighbouring regime rather than being
-   mis-tabulated, so it needs pitch tracking inside the loop. Four
-   table-shaped attempts are recorded in §9 as already failed.
+1. Cure the wobble at α = 0, β ≈ 0.1 on an upward reed sweep, and measure the
+   reed correction at more breath pressures and embouchures (§12).
 2. Replace the constant-delay dispersion with a fitted fractional-order filter
    (closes the remaining ~30 cents).
 3. Per-section one-pole losses for frequency-dependent damping.
-4. Write the Faust ladder assembly. Its one real problem: Faust fixes structure
-   at compile time, but this instrument changes length while it plays. The
-   intended fix is a fixed `NSECTIONS` with an interpolated delay absorbing the
-   difference.
+4. Port the two-valve reed to Faust, then find a ladder whose length can vary. A
+   fixed `NSECTIONS` with a delay absorbing the difference cannot work: it can
+   only lengthen, and the shortest bore needs 391 sections, not 640.
 5. Voice allocation, MPE, then the CLAP wrapper.
 6. Nonlinear (brassy) propagation — not optional for forte trombone timbre.
 7. Give the register vent a role in a fingering scheme.

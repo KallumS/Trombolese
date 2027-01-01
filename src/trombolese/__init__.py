@@ -67,8 +67,15 @@ from .bore import (
     VentSchedule,
 )
 from .constants import AIR_20C, Air
+from .pitch import PitchEstimate, estimate_pitch, track_pitch
 from .reed import Reed, ReedParameters
-from .synth import Controls, ReedCompensation, Voice, compensate_reed_morph
+from .synth import (
+    Controls,
+    ReedCompensation,
+    Voice,
+    compensate_reed_morph,
+    sounding_pitch,
+)
 from .waveguide import (
     SectionedBore,
     Waveguide,
@@ -119,6 +126,10 @@ __all__ = [
     "Controls",
     "ReedCompensation",
     "compensate_reed_morph",
+    "PitchEstimate",
+    "estimate_pitch",
+    "track_pitch",
+    "sounding_pitch",
 ]
 
 __version__ = "0.1.0"

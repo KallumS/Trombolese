@@ -7,16 +7,18 @@ import pytest
 
 from trombolese import Trombolese, pitch_neutral
 from trombolese.constants import AIR_20C
-from trombolese.reed import Reed, ReedParameters
+from trombolese.pitch import cents, estimate_pitch, track_pitch
+from trombolese.reed import Reed
 from trombolese.synth import Controls, Voice
 
 SAMPLE_RATE = 48_000.0
 
 
-def dominant_frequency(signal: np.ndarray, sample_rate: float = SAMPLE_RATE) -> float:
-    windowed = signal * np.hanning(len(signal))
-    spectrum = np.abs(np.fft.rfft(windowed))
-    return float(np.fft.rfftfreq(len(signal), 1.0 / sample_rate)[np.argmax(spectrum)])
+def sounded(signal: np.ndarray) -> float:
+    """The note's pitch, insisting that there is one."""
+    heard = estimate_pitch(signal, SAMPLE_RATE)
+    assert heard.steady, heard.status
+    return heard.frequency
 
 
 class TestReed:
@@ -179,15 +181,15 @@ class TestVoice:
     def test_embouchure_selects_the_regime(self, instrument: Trombolese) -> None:
         """Lipping up must move the note up, as on any brass instrument."""
         voice = Voice(instrument)
-        sounded = []
+        notes = []
         for lip in (110.0, 182.0, 253.0):
             voice.reset()
             output = voice.render(
-                int(0.35 * SAMPLE_RATE),
+                int(0.7 * SAMPLE_RATE),
                 Controls(pressure=4200.0, lip_frequency=lip, alpha=0.0),
             )
-            sounded.append(dominant_frequency(output[-8192:]))
-        assert sounded[0] < sounded[1] < sounded[2]
+            notes.append(sounded(output))
+        assert notes[0] < notes[1] < notes[2]
 
     def test_the_slide_lowers_the_pitch(self, instrument: Trombolese) -> None:
         """Within one partial, extending the slide flattens the note."""
@@ -196,32 +198,24 @@ class TestVoice:
         for slide in (0.0, 0.15, 0.30):
             voice.reset()
             output = voice.render(
-                int(0.35 * SAMPLE_RATE),
+                int(0.7 * SAMPLE_RATE),
                 Controls(pressure=4200.0, lip_frequency=176.0, slide=slide),
             )
-            pitches.append(dominant_frequency(output[-8192:]))
+            pitches.append(sounded(output))
         assert pitches[0] > pitches[1] > pitches[2]
 
-    def test_too_much_slide_cracks_to_the_next_partial(
-        self, instrument: Trombolese
-    ) -> None:
-        """Held embouchure, slide run out: the note breaks upward.
+    def test_too_much_slide_loses_the_note(self, instrument: Trombolese) -> None:
+        """Held embouchure, slide run out: the partial walks away and it stops.
 
-        Not a defect. A trombonist holding one embouchure while extending the
-        slide eventually finds the partial has walked away beneath them and the
-        note cracks up to the one above. The model does the same thing, and the
-        player compensates the same way.
+        This once claimed the note cracks up to the next partial. It was
+        reading the last trace of a note that had already died.
         """
         voice = Voice(instrument)
-        pitches = []
-        for slide in (0.30, 0.45):
-            voice.reset()
-            output = voice.render(
-                int(0.35 * SAMPLE_RATE),
-                Controls(pressure=4200.0, lip_frequency=176.0, slide=slide),
-            )
-            pitches.append(dominant_frequency(output[-8192:]))
-        assert pitches[1] > pitches[0] * 1.1
+        output = voice.render(
+            int(1.0 * SAMPLE_RATE),
+            Controls(pressure=4200.0, lip_frequency=176.0, slide=0.45),
+        )
+        assert estimate_pitch(output, SAMPLE_RATE).status == "silent"
 
     def test_the_bore_morphs_without_breaking_the_note(
         self, instrument: Trombolese
@@ -240,3 +234,26 @@ class TestVoice:
         assert np.all(np.isfinite(output))
         # It must still be sounding at the conical end, not choked off.
         assert np.sqrt(np.mean(output[-6000:] ** 2)) > 1e-3
+
+        # And be the same note all the way, with no dropout or jump.
+        track = track_pitch(output, SAMPLE_RATE, start=0.2)
+        assert all(reading.steady for reading in track)
+        pitches = [reading.frequency for reading in track]
+        steps = [abs(cents(b, a)) for a, b in zip(pitches, pitches[1:])]
+        assert max(steps) < 50.0
+        assert abs(cents(max(pitches), min(pitches))) < 120.0
+
+    def test_an_impossible_slide_is_refused_every_time(
+        self, instrument: Trombolese
+    ) -> None:
+        """It used to be refused once, then accepted with the old geometry."""
+        voice = Voice(instrument)
+        impossible = Controls(pressure=4200.0, lip_frequency=176.0, slide=-4.0)
+        for _ in range(2):
+            with pytest.raises(ValueError, match="leaves no bore"):
+                voice.render(64, impossible)
+
+        # And the voice is still usable, sounding as a fresh one does.
+        good = Controls(pressure=4200.0, lip_frequency=176.0, slide=0.1)
+        expected = Voice(instrument).render(2000, good)
+        assert np.array_equal(voice.render(2000, good), expected)

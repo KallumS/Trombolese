@@ -14,6 +14,7 @@ from trombolese.analysis import (
     schedule_vent,
 )
 from trombolese.bore import RegisterVent
+from trombolese.pitch import estimate_pitch
 from trombolese.synth import Controls, Voice
 from trombolese.waveguide import section_bore
 
@@ -141,21 +142,21 @@ class TestVentInTheWaveguide:
         full = section_bore(vented, alpha=0.5, vent_opening=1.0)
         assert full.vent_cutoff > half.vent_cutoff > 0.0
 
-    def test_the_vent_raises_the_sounding_floor(self, vented: Trombolese) -> None:
+    def test_the_vent_spoils_low_notes_and_spares_high_ones(
+        self, vented: Trombolese
+    ) -> None:
         """What a register key is for: the low notes stop being available."""
-        voice = Voice(vented)
-        sounded = {}
-        for opening in (0.0, 1.0):
-            voice.reset()
-            output = voice.render(
-                int(0.3 * SAMPLE_RATE),
-                Controls(pressure=4200.0, lip_frequency=90.0, alpha=0.5,
+        def play(embouchure: float, opening: float):
+            output = Voice(vented).render(
+                int(0.8 * SAMPLE_RATE),
+                Controls(pressure=4200.0, lip_frequency=embouchure, alpha=0.5,
                          vent=opening),
-            )[-8192:]
-            spectrum = np.abs(np.fft.rfft(output * np.hanning(len(output))))
-            freqs = np.fft.rfftfreq(len(output), 1.0 / SAMPLE_RATE)
-            sounded[opening] = freqs[np.argmax(spectrum)]
-        assert sounded[1.0] > 1.25 * sounded[0.0]
+            )
+            return estimate_pitch(output, SAMPLE_RATE)
+
+        assert play(120.0, 0.0).steady
+        assert play(120.0, 1.0).status == "silent"
+        assert play(180.0, 1.0).steady
 
 
 class TestWhatTheConicalProblemActuallyWas:
@@ -188,14 +189,14 @@ class TestWhatTheConicalProblemActuallyWas:
         instrument = pitch_neutral(Trombolese(), regime=3, n_alpha=3)
         voice = Voice(instrument)
         sounded = []
-        for embouchure in (90.0, 130.0, 170.0, 210.0):
+        for embouchure in (90.0, 130.0, 170.0, 190.0):
             voice.reset()
             output = voice.render(
-                int(0.3 * SAMPLE_RATE),
+                int(0.6 * SAMPLE_RATE),
                 Controls(pressure=4200.0, lip_frequency=embouchure,
                          alpha=1.0, beta=1.0),
-            )[-8192:]
-            spectrum = np.abs(np.fft.rfft(output * np.hanning(len(output))))
-            freqs = np.fft.rfftfreq(len(output), 1.0 / SAMPLE_RATE)
-            sounded.append(freqs[np.argmax(spectrum)])
+            )
+            heard = estimate_pitch(output, SAMPLE_RATE)
+            assert heard.steady, heard.status
+            sounded.append(heard.frequency)
         assert all(b > a for a, b in zip(sounded, sounded[1:]))
